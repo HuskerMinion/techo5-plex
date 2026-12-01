@@ -309,10 +309,10 @@ add-on's writes for voice come to a line in its log each time it connects to TEC
   Error" and stops the film. This is a long-standing Plex Web bug that happens with every player it
   casts to, not only this one. To choose audio or subtitles, do it on the film's page before you cast,
   or change them during the film from a Plex phone app used as a remote.
-- **The device's name and its ESPHome name have to match.** The package finds a device's add-on by its
-  `binary_sensor.<name>_plex_player_asking` entity and calls `esphome.<name>_addon_command`: the first
-  follows the device's name in Home Assistant, the second its ESPHome name. They match unless the
-  device or that entity was renamed; if they don't, set `fallback:` in the package to the ESPHome name.
+- **The action is found by the device's name.** The package finds the add-on's sensors on the device
+  that heard you (whatever Home Assistant named them; with an area set, their ids start with it), and
+  calls `esphome.<device name>_addon_command`, the device's name as ESPHome made it when it was added.
+  That holds unless the device itself was renamed in ESPHome afterwards.
 - **One command at a time.** A play that takes long (a large library read again because a title was
   not found) holds the next command, a pause say, until it is done, for at most 45 seconds.
 - **Changing tracks needs a linked account.** The server keeps a film's chosen tracks per file, and

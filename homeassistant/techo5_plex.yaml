@@ -118,13 +118,16 @@ script:
         {{- d -}}
       satellite: >-
         {{ (device_entities(heard) | select('match', 'assist_satellite[.]') | first | default('')) if heard else '' }}
-      device: >-
-        {%- set s = (device_entities(heard) | select('match', 'binary_sensor[.].+_plex_player_asking$')
-              | first | default('')) if heard else '' -%}
-        {{- s | regex_replace('^binary_sensor[.]', '') | regex_replace('_plex_player_asking$', '')
-            if s else fallback -}}
-      asking: "binary_sensor.{{ device }}_plex_player_asking"
-      paused: "binary_sensor.{{ device }}_plex_player_paused"
+      # The add-on's sensor on the device that heard it. Its id starts with whatever Home Assistant
+      # made of the device's area and name ("guest_bedroom_guest_bedroom_..."), so it is found, not built.
+      found: >-
+        {{ (device_entities(heard) | select('match', 'binary_sensor[.].+_plex_player_asking$')
+            | first | default('')) if heard else '' }}
+      # The name its ESPHome actions go by (esphome.<name>_addon_command): the device's own name,
+      # which an area doesn't change; else the fallback.
+      device: "{{ (device_attr(heard, 'name') | slugify) if found else fallback }}"
+      asking: "{{ found if found else ('binary_sensor.' ~ fallback ~ '_plex_player_asking' if fallback else '') }}"
+      paused: "{{ asking | regex_replace('_asking$', '_paused') if asking else '' }}"
       # The device has the add-on, with voice: its asking sensor is there.
       plex_here: "{{ device != '' and states(asking) not in ['unknown', 'unavailable'] }}"
       # An answer goes to choose only while the add-on asks; resume goes to Plex only while Plex is
