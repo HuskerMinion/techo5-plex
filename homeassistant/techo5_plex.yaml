@@ -106,11 +106,11 @@ script:
       device_id:
         description: The device that heard it (trigger.device_id)
     variables:
-      fallback: "" # the device used when nothing heard it (typed in Assist): its ESPHome name, like kitchen
+      fallback: "" # the device used when nothing heard it (typed in Assist): its name, like kitchen or living_room
       # The device: the one that heard it, else the one whose voice satellite is answering now, else
       # the fallback.
       heard: >-
-        {%- set d = device_id | default('') -%}
+        {%- set d = device_id if device_id is defined and device_id is string else '' -%}
         {%- if not d -%}
           {%- set d = states.assist_satellite | selectattr('state', 'eq', 'processing')
                 | map(attribute='entity_id') | map('device_id') | select | first | default('') -%}
@@ -130,7 +130,8 @@ script:
           {%- for e in states.binary_sensor | map(attribute='entity_id')
                 | select('match', 'binary_sensor[.].+_plex_player_asking$') -%}
             {%- if not ns.e and (device_attr(e, 'name') | lower | regex_replace('[^a-z0-9]+', '_')
-                  | regex_replace('^_+|_+$', '')) == fallback -%}
+                  | regex_replace('^_+|_+$', '')) == (fallback | lower | regex_replace('[^a-z0-9]+', '_')
+                  | regex_replace('^_+|_+$', '')) -%}
               {%- set ns.e = e -%}
             {%- endif -%}
           {%- endfor -%}

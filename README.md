@@ -255,7 +255,7 @@ to write.
 It works on every device with the add-on, and plays on the device you spoke to, found the way Stoney
 does it: the device that heard the sentence, else the one whose voice satellite is answering. Typed in
 Assist instead, it uses the device set in `fallback:` (in the `techo5_plex` script's `variables:`), by
-its ESPHome name, like `kitchen`, if you set one.
+its name (`living_room`, `living-room` or `Living Room` all work), if you set one.
 
 It understands "play {title} on plex" ("from plex" and "in plex" too; also with "from the beginning",
 or "season {n} episode {n}", before "on plex"), "pause plex", "stop plex", "next episode", "resume"
@@ -321,8 +321,8 @@ add-on's writes for voice come to a line in its log each time it connects to TEC
 - **The action is found by the device's name.** The package finds the add-on's sensors on the device
   that heard you, whatever Home Assistant named them, and calls `esphome.<name>_addon_command`, with
   the device's name made into an action name the way TECHO5 makes it (lowercase letters and digits,
-  anything else one `_`: "Mom's Office" is `mom_s_office`). That holds unless the device was renamed in
-  Home Assistant, or its name has no letters or digits at all.
+  anything else one `_`: "Mom's Office" is `mom_s_office`). A name changed in Home Assistant doesn't
+  matter (the device keeps its own); one with no letters or digits at all doesn't work.
 - **One command at a time.** A play that takes long (a large library read again because a title was
   not found) holds the next command, a pause say, until it is done, for at most 45 seconds.
 - **Changing tracks needs a linked account.** The server keeps a film's chosen tracks per file, and
