@@ -152,10 +152,14 @@ func (l *Linker) linked(ctx context.Context, token string) {
 	uctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	user, uid, err := l.C.User(uctx, token)
 	cancel()
-	if err != nil || uid == "" {
+	if err != nil {
+		l.finish(err) // plex.tv out of reach, or Cancel
+		return
+	}
+	if uid == "" {
 		// Without the user's id the account can't keep its own socket, and linking the same person
 		// again would add them twice: ask for a new code instead.
-		slog.Warn("plex: the account could not be read", "err", err)
+		slog.Warn("plex: plex.tv did not name the account")
 		l.finish(errNoUser)
 		return
 	}

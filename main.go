@@ -133,29 +133,40 @@ func main() {
 		accts := store.Get().Tokens()
 		cctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 		defer cancel()
-		found := make(chan string, len(accts))
+		type answer struct {
+			access string
+			failed bool // plex.tv did not answer: not a "no"
+		}
+		found := make(chan answer, len(accts))
 		for _, token := range accts {
 			go func() {
 				access, hosts, err := account.ServerAccess(cctx, token, machine)
-				if err != nil || !slices.Contains(hosts, strings.ToLower(host)) {
-					found <- ""
-					return
+				switch {
+				case err != nil:
+					found <- answer{failed: true}
+				case !slices.Contains(hosts, strings.ToLower(host)):
+					found <- answer{}
+				default:
+					found <- answer{access: access}
 				}
-				found <- access
 			}()
 		}
-		access := ""
+		access, failed := "", false
 		for range accts {
-			if a := <-found; a != "" {
-				access = a
+			a := <-found
+			if a.access != "" {
+				access = a.access
 				break
 			}
+			failed = failed || a.failed
+		}
+		// A token is kept; a "no" only when every account answered it, so a plex.tv blip isn't
+		// remembered as no server.
+		if access != "" || !failed {
+			tokens.put(key, access)
 		}
 		if access == "" {
-			slog.Debug("plex: no linked account lists that server at that address")
-		}
-		if ctx.Err() == nil {
-			tokens.put(key, access)
+			slog.Debug("plex: no linked account lists that server at that address", "unanswered", failed)
 		}
 		return access
 	}
