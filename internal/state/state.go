@@ -24,8 +24,8 @@ type State struct {
 	// the first.
 	Accounts []Account `json:"accounts,omitempty"`
 
-	// Token, User and UserID are the one account of a file from before 0.4.0, read into Accounts by
-	// Open and not written again.
+	// Token, User and UserID are the one account of a file from before 0.4.0: read into Accounts by
+	// Open, and written as the first account, so an older add-on put back still finds it linked.
 	Token  string `json:"token,omitempty"`
 	User   string `json:"user,omitempty"`
 	UserID string `json:"userID,omitempty"`
@@ -40,6 +40,9 @@ type Account struct {
 
 // MaxAccounts bounds the accounts linked at once (a Plex Home has at most 15 members).
 const MaxAccounts = 15
+
+// ErrTooManyAccounts is a link past MaxAccounts.
+var ErrTooManyAccounts = fmt.Errorf("at most %d accounts can be linked", MaxAccounts)
 
 // Linked is whether an account is linked.
 func (s State) Linked() bool { return len(s.Accounts) > 0 }
@@ -74,7 +77,7 @@ func (s *State) Add(a Account) error {
 		}
 	}
 	if len(accts) >= MaxAccounts {
-		return fmt.Errorf("at most %d accounts can be linked", MaxAccounts)
+		return ErrTooManyAccounts
 	}
 	s.Accounts = append(accts, a)
 	return nil
@@ -123,11 +126,9 @@ func Open(dir string) (*Store, error) {
 		st.s.ClientID, changed = NewUUID(), true
 	}
 	// A file from before 0.4.0: its one account becomes the first of the list.
-	if st.s.Token != "" {
-		if len(st.s.Accounts) == 0 {
-			st.s.Accounts = []Account{{Token: st.s.Token, User: st.s.User, UserID: st.s.UserID}}
-		}
-		st.s.Token, st.s.User, st.s.UserID, changed = "", "", "", true
+	if st.s.Token != "" && len(st.s.Accounts) == 0 {
+		st.s.Accounts = []Account{{Token: st.s.Token, User: st.s.User, UserID: st.s.UserID}}
+		changed = true
 	}
 	if changed {
 		if err := st.writeLocked(); err != nil {
@@ -165,6 +166,9 @@ func (st *Store) Update(fn func(*State)) error {
 }
 
 func (st *Store) writeLocked() error {
+	// The first account in the old fields too, for an add-on from before 0.4.0.
+	p := st.s.Primary()
+	st.s.Token, st.s.User, st.s.UserID = p.Token, p.User, p.UserID
 	b, err := json.MarshalIndent(st.s, "", "  ")
 	if err != nil {
 		return err

@@ -3,6 +3,7 @@ package plextv
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"strconv"
 	"strings"
@@ -72,6 +73,9 @@ func (l *Linker) Status() Status {
 	}
 	return st
 }
+
+// errNoUser is a link whose account plex.tv did not name.
+var errNoUser = errors.New("plex.tv did not answer whose account it is")
 
 // errExpired is the code running out.
 var errExpired = errors.New("the code expired before it was entered")
@@ -148,8 +152,12 @@ func (l *Linker) linked(ctx context.Context, token string) {
 	uctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	user, uid, err := l.C.User(uctx, token)
 	cancel()
-	if err != nil {
-		slog.Warn("plex: the account's name could not be read", "err", err)
+	if err != nil || uid == "" {
+		// Without the user's id the account can't keep its own socket, and linking the same person
+		// again would add them twice: ask for a new code instead.
+		slog.Warn("plex: the account could not be read", "err", err)
+		l.finish(errNoUser)
+		return
 	}
 	var added error
 	if err := l.Store.Update(func(s *state.State) {
@@ -169,7 +177,8 @@ func (l *Linker) linked(ctx context.Context, token string) {
 	}
 	l.st = Status{}
 	l.mu.Unlock()
-	slog.Info("plex: linked", "user", user)
+	redact.Accounts(l.Store.Get().Tokens())
+	slog.Info("plex: linked", "accounts", len(l.Store.Get().Accounts))
 	go l.Register(context.Background())
 }
 
@@ -179,6 +188,10 @@ func (l *Linker) finish(err error) {
 	case err == nil, errors.Is(err, context.Canceled):
 	case errors.Is(err, errExpired):
 		msg = "The code expired. Ask for a new one."
+	case errors.Is(err, state.ErrTooManyAccounts):
+		msg = fmt.Sprintf("%d accounts are already linked: unlink one first.", state.MaxAccounts)
+	case errors.Is(err, errNoUser):
+		msg = "plex.tv did not say whose account it is. Ask for a new code and try again."
 	default:
 		msg = "plex.tv could not be reached."
 		slog.Warn("plex: linking failed", "err", err)
@@ -228,7 +241,8 @@ func (l *Linker) Unlink(id string) error {
 		}
 		cancel()
 	}
-	slog.Info("plex: unlinked", "user", gone.User)
+	redact.Accounts(l.Store.Get().Tokens())
+	slog.Info("plex: unlinked")
 	return err
 }
 

@@ -21,35 +21,52 @@ const (
 
 var (
 	mu      sync.RWMutex
-	pinned  []string // the linked accounts' own tokens
+	pinned  []string // the linked accounts' own tokens: all of them, never evicted
+	retired []string // unlinked accounts' tokens, the newest maxRetired
 	ring    []string
 	next    int
 	secrets = map[string]struct{}{}
 	kept    []string // the account's server and transient tokens: Keep's, apart from LAN casts'
 )
 
-// maxPinned bounds the pinned tokens: the linked accounts', a few more for relinks.
-const maxPinned = 32
+// maxRetired bounds the unlinked accounts' tokens still kept out of the log.
+const maxRetired = 32
 
 // Pin registers a linked account's own token so a flood of transient or cast tokens never evicts it.
-// An unlinked account's token stays pinned: it was the account's, and may still be in use until it
-// is revoked.
 func Pin(s string) {
 	if len(s) < 8 || len(s) > maxSecretLen {
 		return
 	}
 	mu.Lock()
 	defer mu.Unlock()
-	if slices.Contains(pinned, s) {
-		return
+	if !slices.Contains(pinned, s) {
+		pinned = append(pinned, s)
 	}
-	if len(pinned) >= maxPinned {
-		pinned = pinned[1:]
-	}
-	pinned = append(pinned, s)
 }
 
-func isPinned(s string) bool { return slices.Contains(pinned, s) }
+// Accounts makes the pinned tokens exactly the linked accounts' (the state file bounds them). A token
+// no longer linked moves to a short list of retired ones, still kept out of the log: it may be in use
+// until plex.tv revokes it.
+func Accounts(tokens []string) {
+	mu.Lock()
+	defer mu.Unlock()
+	for _, p := range pinned {
+		if !slices.Contains(tokens, p) && !slices.Contains(retired, p) {
+			if len(retired) >= maxRetired {
+				retired = retired[1:]
+			}
+			retired = append(retired, p)
+		}
+	}
+	pinned = pinned[:0]
+	for _, t := range tokens {
+		if len(t) >= 8 && len(t) <= maxSecretLen && !slices.Contains(pinned, t) {
+			pinned = append(pinned, t)
+		}
+	}
+}
+
+func isPinned(s string) bool { return slices.Contains(pinned, s) || slices.Contains(retired, s) }
 
 // Keep registers one of the account's own server or transient tokens. They are kept apart from
 // Secret's, so a flood of casts on the network can't push them out; at most maxKept are kept, the
@@ -108,9 +125,11 @@ var queryToken = regexp.MustCompile(`(?i)((?:x-plex-token|token|authToken)["']?\
 // String is s with every secret and token-looking value replaced.
 func String(s string) string {
 	mu.RLock()
-	for _, p := range pinned {
-		if strings.Contains(s, p) {
-			s = strings.ReplaceAll(s, p, "<token>")
+	for _, list := range [][]string{pinned, retired} {
+		for _, p := range list {
+			if strings.Contains(s, p) {
+				s = strings.ReplaceAll(s, p, "<token>")
+			}
 		}
 	}
 	for sec := range secrets {

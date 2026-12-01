@@ -1,6 +1,7 @@
 package state
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -47,12 +48,29 @@ func TestTheOneAccountOfAnOldFileCarriesOver(t *testing.T) {
 		t.Fatal(err)
 	}
 	g := st.Get()
-	if len(g.Accounts) != 1 || g.Accounts[0] != (Account{Token: "old-token", User: "kim", UserID: "7"}) || g.Token != "" {
+	if len(g.Accounts) != 1 || g.Accounts[0] != (Account{Token: "old-token", User: "kim", UserID: "7"}) {
 		t.Fatalf("carried over as %+v", g)
 	}
+	// Written with the list, and with the first account in the old fields for an older add-on.
+	var onDisk struct {
+		Token    string    `json:"token"`
+		Accounts []Account `json:"accounts"`
+	}
 	b, _ := os.ReadFile(filepath.Join(dir, FileName))
-	if strings.Contains(string(b), `"token":"old-token","user"`) && !strings.Contains(string(b), `"accounts"`) {
-		t.Fatalf("not rewritten: %s", b)
+	if err := json.Unmarshal(b, &onDisk); err != nil || len(onDisk.Accounts) != 1 || onDisk.Token != "old-token" {
+		t.Fatalf("written as %s", b)
+	}
+	// The first account unlinked: the old fields follow the new first, and are empty with none.
+	_ = st.Update(func(s *State) { _ = s.Add(Account{Token: "second", UserID: "8"}); s.Remove("7") })
+	b, _ = os.ReadFile(filepath.Join(dir, FileName))
+	_ = json.Unmarshal(b, &onDisk)
+	if onDisk.Token != "second" {
+		t.Fatalf("old fields after unlink: %s", b)
+	}
+	_ = st.Update(func(s *State) { s.Remove("8") })
+	b, _ = os.ReadFile(filepath.Join(dir, FileName))
+	if strings.Contains(string(b), "token") || strings.Contains(string(b), "second") {
+		t.Fatalf("none linked: %s", b)
 	}
 }
 
@@ -64,7 +82,7 @@ func TestAccounts(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := s.Add(Account{Token: "one-too-many", UserID: "x"}); err == nil {
+	if err := s.Add(Account{Token: "one-too-many", UserID: "x"}); err != ErrTooManyAccounts {
 		t.Fatal("more than MaxAccounts")
 	}
 	if err := s.Add(Account{Token: "t0-new", UserID: "0", User: "kim"}); err != nil || s.Primary().Token != "t0-new" {

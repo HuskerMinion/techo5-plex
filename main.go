@@ -118,27 +118,46 @@ func main() {
 			Capabilities: companion.Capabilities}
 	})
 	g.Peers = peers.List
-	// The server's own token for a cast's server: from the first linked account that has the server
-	// and lists that address for it.
+	// The server's own token for a cast's server: from a linked account that has the server and lists
+	// that address for it. Every account is asked at once, under one deadline, and the answer (a miss
+	// too) is kept a minute, so casts and track changes don't each cost a round of plex.tv calls.
+	tokens := &serverTokens{m: map[string]serverToken{}}
 	player.ServerToken = func(ctx context.Context, machine, host string) string {
 		if machine == "" {
 			return ""
 		}
-		for _, token := range store.Get().Tokens() {
-			cctx, cancel := context.WithTimeout(ctx, 10*time.Second)
-			access, hosts, err := account.ServerAccess(cctx, token, machine)
-			cancel()
-			if err != nil {
-				slog.Debug("plex: no account token for the server", "err", err)
-				continue
-			}
-			if !slices.Contains(hosts, strings.ToLower(host)) {
-				slog.Debug("plex: the account does not list that address for the server")
-				continue
-			}
+		key := machine + "|" + strings.ToLower(host)
+		if access, ok := tokens.get(key); ok {
 			return access
 		}
-		return ""
+		accts := store.Get().Tokens()
+		cctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		defer cancel()
+		found := make(chan string, len(accts))
+		for _, token := range accts {
+			go func() {
+				access, hosts, err := account.ServerAccess(cctx, token, machine)
+				if err != nil || !slices.Contains(hosts, strings.ToLower(host)) {
+					found <- ""
+					return
+				}
+				found <- access
+			}()
+		}
+		access := ""
+		for range accts {
+			if a := <-found; a != "" {
+				access = a
+				break
+			}
+		}
+		if access == "" {
+			slog.Debug("plex: no linked account lists that server at that address")
+		}
+		if ctx.Err() == nil {
+			tokens.put(key, access)
+		}
+		return access
 	}
 	player.OnServer = func(ip net.IP) {
 		if peers.Saw(ip) {
@@ -228,6 +247,45 @@ func registerLoop(ctx context.Context, l *plextv.Linker, uris func() []string) {
 	}
 }
 
+// serverTokens are the server tokens found for casts, by server and address, for a minute.
+type serverTokens struct {
+	mu sync.Mutex
+	m  map[string]serverToken
+}
+
+type serverToken struct {
+	access string
+	at     time.Time
+}
+
+const serverTokenFor = time.Minute
+
+func (t *serverTokens) get(key string) (string, bool) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	e, ok := t.m[key]
+	if !ok || time.Since(e.at) > serverTokenFor {
+		return "", false
+	}
+	return e.access, true
+}
+
+func (t *serverTokens) put(key, access string) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if len(t.m) >= 64 { // casts name their server: a bound, the stale ones going first
+		for k, e := range t.m {
+			if time.Since(e.at) > serverTokenFor {
+				delete(t.m, k)
+			}
+		}
+		if len(t.m) >= 64 {
+			clear(t.m)
+		}
+	}
+	t.m[key] = serverToken{access: access, at: time.Now()}
+}
+
 // sockets keeps one plex.tv socket open for every linked account (each account's apps send their
 // player commands down their own), opening one on a link and closing it on an unlink.
 func sockets(ctx context.Context, store *state.Store, clientID string, handler http.Handler) {
@@ -271,6 +329,7 @@ func sockets(ctx context.Context, store *state.Store, clientID string, handler h
 // link and every ten minutes, and forgets them on unlink.
 func serversLoop(ctx context.Context, c *plextv.Client, store *state.Store, peers *gdm.Peers, announce func()) {
 	last, at := "", time.Time{}
+	lists := map[string][]net.IP{} // each account's last good list, kept while plex.tv doesn't answer
 	for {
 		tokens := store.Get().Tokens()
 		key := strings.Join(tokens, "\x00")
@@ -290,7 +349,9 @@ func serversLoop(ctx context.Context, c *plextv.Client, store *state.Store, peer
 				cancel()
 				if e != nil {
 					err = e
-					continue
+					got = lists[token] // its last good list meanwhile
+				} else {
+					lists[token] = got
 				}
 				for _, ip := range got {
 					if !slices.ContainsFunc(ips, ip.Equal) {
@@ -298,13 +359,20 @@ func serversLoop(ctx context.Context, c *plextv.Client, store *state.Store, peer
 					}
 				}
 			}
-			if err != nil && len(ips) == 0 {
+			for token := range lists {
+				if !slices.Contains(tokens, token) {
+					delete(lists, token)
+				}
+			}
+			if err != nil {
 				if ctx.Err() != nil {
 					return
 				}
-				slog.Warn("plex: the accounts' servers could not be listed", "err", err)
+				slog.Warn("plex: an account's servers could not be listed", "err", err)
 				at = time.Now().Add(-9 * time.Minute) // again in a minute
-				break
+				if len(ips) == 0 {
+					break
+				}
 			}
 			slog.Debug("plex: the account's servers", "local", len(ips))
 			if peers.SetAccount(ips) {

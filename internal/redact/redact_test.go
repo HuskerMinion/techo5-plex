@@ -64,3 +64,23 @@ func TestKeptTokensSurviveAFloodOfCasts(t *testing.T) {
 		t.Fatalf("kept %d", len(kept))
 	}
 }
+
+// Linked accounts' tokens are never pushed out however many relinks there are; unlinked ones stay
+// hidden for a while.
+func TestLinkedAccountsStayPinned(t *testing.T) {
+	Accounts([]string{"linked-account-0001"})
+	for i := 0; i < 3*maxRetired; i++ {
+		tok := fmt.Sprintf("relinked-token-%04d", i)
+		Accounts([]string{"linked-account-0001", tok})
+	}
+	if got := String("a linked-account-0001 b"); got != "a <token> b" {
+		t.Fatalf("a linked token after many relinks: %q", got)
+	}
+	last := fmt.Sprintf("relinked-token-%04d", 3*maxRetired-2)
+	if got := String(last); got != "<token>" {
+		t.Fatalf("a recently unlinked token: %q", got)
+	}
+	if len(retired) > maxRetired {
+		t.Fatalf("retired %d", len(retired))
+	}
+}

@@ -158,8 +158,8 @@ your account knows about.
 a player to the accounts it is linked with, so a member whose apps don't show the device links theirs
 too: **Link another account** on the same page, then enter the code at plex.tv/link while signed in as
 that member (switch to them in Plex first). Up to 15 accounts can be linked; each lists the player in
-its own apps and sends its apps' commands to it. Films play from a server any linked account lists.
-Voice uses the first account linked.
+its own apps and sends its apps' commands to it. A film cast from any of them plays from a server any
+linked account lists; voice searches only the first account's servers.
 
 **Unlink** next to an account forgets it and takes the player out of that account's device list. A
 device linked before 0.4.0 keeps its account as the first.
