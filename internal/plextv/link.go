@@ -40,7 +40,7 @@ type Linker struct {
 // NewLinker is a linker with Plex's own timings: a poll every two seconds, for five minutes.
 func NewLinker(c *Client, store *state.Store, uris func() []string) *Linker {
 	if t := store.Get().Token; t != "" {
-		redact.Secret(t)
+		redact.Pin(t)
 	}
 	return &Linker{C: c, Store: store, URIs: uris, Poll: 2 * time.Second, For: 5 * time.Minute}
 }
@@ -130,7 +130,7 @@ func (l *Linker) poll(ctx context.Context, id string) {
 }
 
 func (l *Linker) linked(ctx context.Context, token string) {
-	redact.Secret(token)
+	redact.Pin(token)
 	uctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	user, uid, err := l.C.User(uctx, token)
 	cancel()

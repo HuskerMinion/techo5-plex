@@ -3,6 +3,7 @@ package redact
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"log/slog"
 	"strings"
 	"testing"
@@ -23,5 +24,26 @@ func TestTokensAreRedacted(t *testing.T) {
 	}
 	if !strings.Contains(out, "a=1") || !strings.Contains(out, "b=2") {
 		t.Errorf("too much went: %s", out)
+	}
+}
+
+func TestSecretSetIsBoundedAndKeepsPinned(t *testing.T) {
+	Pin("pinned-account-secret")
+	tooLong := strings.Repeat("x", maxSecretLen+1)
+	Secret(tooLong)
+	if String(tooLong) != tooLong {
+		t.Fatal("overly long secret was registered")
+	}
+	for i := range maxSecrets + 20 {
+		Secret(fmt.Sprintf("transient-secret-%03d", i))
+	}
+	mu.RLock()
+	n := len(secrets)
+	mu.RUnlock()
+	if n > maxSecrets {
+		t.Fatalf("kept %d secrets, max %d", n, maxSecrets)
+	}
+	if got := String("has pinned-account-secret and transient-secret-083"); strings.Contains(got, "pinned-account-secret") || strings.Contains(got, "transient-secret-083") {
+		t.Fatalf("expected pinned and newest transient redacted: %s", got)
 	}
 }

@@ -1106,9 +1106,9 @@ func TestEpisodeNumberedWithItsSeason(t *testing.T) {
 	}
 }
 
-// A question in an answer that comes after Home Assistant stopped waiting was never heard, so it does
-// not wait for an answer: a later "resume" is not taken as one.
-func TestALateQuestionIsDropped(t *testing.T) {
+// When an item's details arrive after Home Assistant stopped waiting, no one will hear a question:
+// instead of leaving an unheard question waiting or doing nothing, it resumes where it was left.
+func TestALatePlayResumesWithoutAsking(t *testing.T) {
 	g := newRig(t)
 	g.say(t, CmdPlay, map[string]any{"title": "Dune"}) // the library read, the token got
 	g.say(t, CmdStop, nil)
@@ -1120,12 +1120,18 @@ func TestALateQuestionIsDropped(t *testing.T) {
 	if got := g.say(t, CmdPlay, map[string]any{"title": "Inception"}); got != "Looking for Inception on Plex." {
 		t.Fatalf("answer %q", got)
 	}
-	time.Sleep(time.Second) // the late answer, a question, arrives
-	eventually(t, "the late question still waits", func() bool { return !g.v.asking() })
+	eventually(t, "the late play did not start", func() bool { return g.dev.played() == plays+1 })
+	if g.v.asking() || g.dev.entity(EntityAsking) == true {
+		t.Fatal("an unheard question was left waiting")
+	}
 	if got := g.say(t, CmdChoose, map[string]any{"answer": "resume"}); got != "There's nothing to choose." {
 		t.Fatalf("choose: %q", got)
 	}
-	if g.dev.played() != plays {
-		t.Fatal("something was played")
+	u, _ := url.Parse(g.dev.last().URL)
+	if u.Query().Get("offset") != "300" {
+		t.Fatalf("offset %q, want 300", u.Query().Get("offset"))
+	}
+	if title, st := g.v.Busy(); title != "Inception" || st == "" {
+		t.Fatalf("Busy() = %q, %q", title, st)
 	}
 }

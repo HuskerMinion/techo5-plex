@@ -88,7 +88,6 @@ func (p *Player) playMedia(w http.ResponseWriter, r *http.Request) {
 		typ:       q.get("type"),
 		offset:    q.millis("offset"),
 	}
-	redact.Secret(req.token)
 	if err := req.check(); err != nil {
 		fail(w, http.StatusBadRequest, err.Error())
 		return
@@ -97,6 +96,7 @@ func (p *Player) playMedia(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, "the server's address is not one this player fetches from")
 		return
 	}
+	redact.Secret(req.token)
 	if p.OnServer != nil {
 		ip := net.ParseIP(req.address)
 		if ip == nil {

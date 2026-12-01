@@ -69,7 +69,11 @@ automation:
         id: resume
         command:
           - "[and|um|uh] (resume|continue|keep going|where i left off|play|unpause) [please]"
-          - "[and] (resume|continue|unpause|play) [the] (plex|movie|show|episode|video)"
+          - "[and] (resume|continue|unpause|play) [the] (movie|show|episode|video)"
+      - trigger: conversation
+        id: resume_plex
+        command:
+          - "[and|um|uh] (resume|continue|unpause|play) [the] plex [please]"
       - trigger: conversation
         id: start
         command:
@@ -92,7 +96,7 @@ script:
     mode: parallel
     fields:
       intent:
-        description: "play, play_if_known, pause, pause_if_plex, stop, next_episode, resume or start"
+        description: "play, play_if_known, pause, pause_if_plex, stop, next_episode, resume, resume_plex or start"
       title:
         description: What to play
       season:
@@ -112,6 +116,8 @@ script:
                 | map(attribute='entity_id') | map('device_id') | select | first | default('') -%}
         {%- endif -%}
         {{- d -}}
+      satellite: >-
+        {{ (device_entities(heard) | select('match', 'assist_satellite[.]') | first | default('')) if heard else '' }}
       device: >-
         {%- set s = (device_entities(heard) | select('match', 'binary_sensor[.].+_plex_player_asking$')
               | first | default('')) if heard else '' -%}
@@ -130,6 +136,8 @@ script:
           none
         {%- elif intent == 'resume' -%}
           {{- 'choose' if is_state(asking, 'on') else ('resume' if is_state(paused, 'on') else 'none') -}}
+        {%- elif intent == 'resume_plex' -%}
+          {{- 'choose' if is_state(asking, 'on') else 'resume' -}}
         {%- elif intent == 'start' -%}
           {{- 'choose' if is_state(asking, 'on') else 'restart' -}}
         {%- elif intent in ['play', 'play_if_known'] and (season | default('') | string) != '' -%}
@@ -145,7 +153,7 @@ script:
       # since a variable that looks like JSON is read back as an object.
       payload: >-
         {%- if command == 'choose' -%}
-          {{- {'answer': 'resume' if intent == 'resume' else 'beginning'} -}}
+          {{- {'answer': 'resume' if intent in ['resume', 'resume_plex'] else 'beginning'} -}}
         {%- elif command == 'play_episode' -%}
           {{- {'title': title, 'season': season | string, 'episode': episode | string} -}}
         {%- elif command == 'play' and intent == 'play_if_known' -%}
@@ -169,8 +177,8 @@ script:
         then:
           - variables:
               held: >-
-                {{ device_entities(heard) | select('match', 'media_player[.]')
-                   | select('is_state', 'paused') | list }}
+                {{ (device_entities(heard) | select('match', 'media_player[.]')
+                   | select('is_state', 'paused') | list) if heard else [] }}
               result:
                 text: "{{ 'Resuming.' if held | count > 0 else ('Nothing from Plex is waiting.' if plex_here else 'Nothing is paused.') }}"
           - if: "{{ held | count > 0 }}"
@@ -194,10 +202,11 @@ script:
                 text: ""
           - stop: ""
             response_variable: result
-      # A question ("... is 1 hour in. Resume, or start from the beginning?"): the reply says what it
-      # is, and then the device asks the question itself and listens for the answer without its wake
-      # word (Home Assistant would not listen again after a reply).
-      - if: "{{ (result.text | default('')).endswith('?') }}"
+      # A question ("... is 1 hour in. Resume, or start from the beginning?"): when a voice satellite
+      # heard it, the reply says what it is and the satellite asks the question itself and listens for
+      # the answer without its wake word (Home Assistant would not listen again after a reply). Typed in
+      # Assist with no satellite, the whole question stays in the reply.
+      - if: "{{ (result.text | default('')).endswith('?') and satellite != '' }}"
         then:
           - variables:
               said: "{{ result.text }}"
@@ -223,7 +232,7 @@ script:
     mode: parallel
     variables:
       satellite: >-
-        {{ device_entities(heard) | select('match', 'assist_satellite[.]') | first | default('') }}
+        {{ (device_entities(heard) | select('match', 'assist_satellite[.]') | first | default('')) if heard else '' }}
     sequence:
       - condition: "{{ satellite != '' }}"
       # The reply is still being said, and the satellite shows idle before the device has finished

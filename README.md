@@ -201,7 +201,8 @@ Each command answers with a short sentence for Home Assistant to say: "Playing T
 episode 4.", "Resuming Project Hail Mary at 1 hour 10 minutes.", "I couldn't find Zardoz in your Plex library.", "Nothing from Plex
 is playing." It answers so even when it could not do what was asked, so that a voice command always says
 something; the action fails only when the add-on is not running. A film that takes the server more than
-about three seconds to start is answered "Starting ... from Plex." and starts a moment later.
+about three seconds to start is answered "Looking for ... on Plex." and starts a moment later (resuming
+where it was left if it was part watched, since the reply window to ask has already closed).
 
 **Resume, or start over?** Asked for something left part way, the add-on answers with a question and
 plays nothing yet: "Project Hail Mary is 1 hour 10 minutes in. Resume, or start from the beginning?"

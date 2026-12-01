@@ -339,7 +339,7 @@ func (p *Player) unsubscribe(w http.ResponseWriter, r *http.Request) {
 // Busy is whether something is the player's now, for the status page.
 func (p *Player) Busy() (title, state string) {
 	s := p.snapshot()
-	if s.it == nil {
+	if s.it == nil || s.state == "" || s.state == stateStopped || s.state == stateError {
 		return "", ""
 	}
 	return s.it.title, s.state

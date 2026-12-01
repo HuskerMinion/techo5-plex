@@ -83,7 +83,8 @@ func main() {
 	// it would be listed only as "TECHO5", which tells two devices apart no better than not at all.
 	var named atomic.Bool
 	named.Store(*name != "")
-	rf := &rendererFinder{url: *renderer}
+	hasAPI := os.Getenv(addonapi.EnvSocket) != ""
+	rf := &rendererFinder{url: *renderer, hasVoice: hasAPI}
 	go rf.run(ctx, func(n string) {
 		if *name == "" {
 			id.SetName(n)
@@ -161,22 +162,32 @@ func main() {
 			slog.Warn("plex: the renderer's events cannot be listened for", "err", err)
 		}
 	})
+	// Voice: only when TECHO5 started the add-on with its API (addon.json's "api": 1, on a TECHO5 that
+	// has it). Without, the add-on is the player it always was.
+	var v *voice.Voice
+	if hasAPI {
+		media := &voice.Media{}
+		v = voice.New(player, media, func() string { return store.Get().Token }, account.Servers, netguard.Client(30*time.Second))
+		run(func() { v.Run(ctx) })
+		run(func() { v.Serve(ctx, "", media) })
+	}
 	if *pagePort > 0 {
-		page := linkpage.New(linker, id.Name, rf.problem, player.Busy)
+		playing := func() (string, string) {
+			if t, st := player.Busy(); t != "" {
+				return t, st
+			}
+			if v != nil {
+				return v.Busy()
+			}
+			return "", ""
+		}
+		page := linkpage.New(linker, id.Name, rf.problem, playing)
 		run(func() {
 			slog.Info("plex: link page on", "port", *pagePort)
 			if err := page.Serve(ctx, ":"+strconv.Itoa(*pagePort)); err != nil {
 				slog.Error("plex: the link page stopped", "err", err)
 			}
 		})
-	}
-	// Voice: only when TECHO5 started the add-on with its API (addon.json's "api": 1, on a TECHO5 that
-	// has it). Without, the add-on is the player it always was.
-	if os.Getenv(addonapi.EnvSocket) != "" {
-		media := &voice.Media{}
-		v := voice.New(player, media, func() string { return store.Get().Token }, account.Servers, netguard.Client(30*time.Second))
-		run(func() { v.Run(ctx) })
-		run(func() { v.Serve(ctx, "", media) })
 	}
 	run(func() { registerLoop(ctx, linker, uris) })
 	run(func() {
@@ -266,7 +277,8 @@ func pageAddr(iface string, port int) string {
 // rendererFinder looks for the device's DLNA renderer until it answers, and again whenever a call to
 // it fails to connect (TECHO5 restarting, DLNA turned off and on).
 type rendererFinder struct {
-	url string
+	url      string
+	hasVoice bool
 
 	mu  sync.Mutex
 	r   *dlna.Renderer
@@ -301,6 +313,9 @@ func (f *rendererFinder) problem() string {
 	}
 	if f.why == "" {
 		return "Looking for the device's DLNA renderer…"
+	}
+	if f.hasVoice {
+		return "Casting from Plex apps needs the device's DLNA renderer (voice does not): turn on DLNA in TECHO5 (and Video and DLNA video for cast films). " + f.why
 	}
 	return "The device's DLNA renderer is not answering: turn on DLNA in TECHO5 (and Video and DLNA video for films). " + f.why
 }

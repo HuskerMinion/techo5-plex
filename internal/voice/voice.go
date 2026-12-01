@@ -83,8 +83,11 @@ type Voice struct {
 
 	pmu     sync.Mutex
 	pending *choice // a question waiting for its answer
+	paused  bool    // whether what voice plays is paused
 	states  Entities
-	shown   map[string]bool // what the entities were last set to
+
+	emu  sync.Mutex      // serializes SetEntity so updates reach the daemon in order
+	sent map[string]bool // what the daemon was last told on this connection
 }
 
 // Entities sets the add-on's entities in Home Assistant (the API's entity.set).
@@ -106,37 +109,66 @@ var AskFor = 30 * time.Second
 // New is voice for the player, playing through media.
 func New(p *companion.Player, media companion.Media, token func() string, servers func(context.Context, string) ([]plextv.Server, error), hc *http.Client) *Voice {
 	v := &Voice{Token: token, Servers: servers, Player: p, HTTP: hc, local: companion.NewLocal(p, media),
-		shown: map[string]bool{}}
+		sent: map[string]bool{}}
 	if e, ok := media.(Entities); ok {
 		v.states = e
 	}
-	v.local.OnState = func(st string) { v.set(EntityPaused, st == "paused") }
+	v.local.OnState = func(st string) {
+		v.pmu.Lock()
+		v.paused = st == "paused"
+		v.pmu.Unlock()
+		v.syncEntity(EntityPaused)
+	}
 	return v
 }
 
-// set sets an entity, when it changes, and keeps what it was set to for Publish.
-func (v *Voice) set(id string, on bool) {
+// Busy is what voice is playing now, for the status page, or "", "".
+func (v *Voice) Busy() (title, state string) {
+	it, st := v.local.Current()
+	if st == "" {
+		return "", ""
+	}
+	return companion.Title(it), st
+}
+
+// wanted is the current desired value of an entity. Wants pmu.
+func (v *Voice) wanted(id string) bool {
+	if id == EntityAsking {
+		return v.pending != nil
+	}
+	return v.paused
+}
+
+// syncEntity sends id's current state when it differs from what the daemon was last told.
+func (v *Voice) syncEntity(id string) {
+	v.emu.Lock()
+	defer v.emu.Unlock()
 	v.pmu.Lock()
-	v.shown[id] = on
+	on := v.wanted(id)
 	e := v.states
 	v.pmu.Unlock()
 	if e == nil {
+		return
+	}
+	if prev, ok := v.sent[id]; ok && prev == on {
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 	if err := e.SetEntity(ctx, id, on); err != nil {
 		slog.Debug("plex: an entity was not set", "id", id, "err", err)
+		return
 	}
+	v.sent[id] = on
 }
 
 // Publish sets every entity again, as a new connection to the device needs (states are not kept).
 func (v *Voice) Publish() {
-	v.pmu.Lock()
-	asking, paused := v.pending != nil, v.shown[EntityPaused]
-	v.pmu.Unlock()
-	v.set(EntityAsking, asking)
-	v.set(EntityPaused, paused)
+	v.emu.Lock()
+	clear(v.sent)
+	v.emu.Unlock()
+	v.syncEntity(EntityAsking)
+	v.syncEntity(EntityPaused)
 }
 
 // ask records a question and has the asking entity say so, for AskFor.
@@ -144,7 +176,7 @@ func (v *Voice) ask(c *choice) {
 	v.pmu.Lock()
 	v.pending = c
 	v.pmu.Unlock()
-	v.set(EntityAsking, true)
+	v.syncEntity(EntityAsking)
 	time.AfterFunc(AskFor, func() {
 		v.pmu.Lock()
 		mine := v.pending == c
@@ -153,7 +185,7 @@ func (v *Voice) ask(c *choice) {
 		}
 		v.pmu.Unlock()
 		if mine {
-			v.set(EntityAsking, false)
+			v.syncEntity(EntityAsking)
 		}
 	})
 }
@@ -165,7 +197,7 @@ func (v *Voice) answered() *choice {
 	v.pending = nil
 	v.pmu.Unlock()
 	if c != nil {
-		v.set(EntityAsking, false)
+		v.syncEntity(EntityAsking)
 	}
 	return c
 }
@@ -418,14 +450,58 @@ func (v *Voice) play(ctx context.Context, title string, over bool) string {
 	return answer
 }
 
-// begin plays it from its beginning, or, left part way with the beginning not asked for, asks which.
+type gateKey struct{}
+
+// replyGate coordinates whether a caller is still waiting to hear a spoken question: once ReplyWithin
+// has elapsed (or when a command was sent with no reply awaited), nobody will hear a question, so an
+// item left part way resumes where it was left instead of waiting unanswered.
+type replyGate struct {
+	mu        sync.Mutex
+	committed bool
+	late      bool
+}
+
+func withGate(ctx context.Context, g *replyGate) context.Context {
+	return context.WithValue(ctx, gateKey{}, g)
+}
+
+func canAsk(ctx context.Context) bool {
+	g, _ := ctx.Value(gateKey{}).(*replyGate)
+	if g == nil {
+		return true
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.late {
+		return false
+	}
+	g.committed = true
+	return true
+}
+
+func (g *replyGate) expire() bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.committed {
+		return false
+	}
+	g.late = true
+	return true
+}
+
+// begin plays it from its beginning, or, left part way with the beginning not asked for, asks which
+// when the caller is still waiting for the answer (and resumes where it was left when it is not).
 func (v *Voice) begin(ctx context.Context, src Source, srv *server, it companion.Item, name string, over bool) (string, error) {
+	at := time.Duration(0)
 	if !over && it.ViewOffset > 0 {
-		v.ask(&choice{it: it, name: name, srv: srv, at: it.ViewOffset})
-		return question(it, name), nil
+		if canAsk(ctx) {
+			v.ask(&choice{it: it, name: name, srv: srv, at: it.ViewOffset})
+			return question(it, name), nil
+		}
+		at = it.ViewOffset
 	}
 	v.answered() // a question before this one is moot
-	played, err := v.local.Play(ctx, src, it.Key, 0)
+	played, err := v.local.Play(ctx, src, it.Key, at)
 	if err != nil {
 		return "", err
 	}

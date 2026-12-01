@@ -12,20 +12,53 @@ import (
 	"sync"
 )
 
+const (
+	maxSecretLen = 512
+	maxSecrets   = 64
+)
+
 var (
 	mu      sync.RWMutex
+	pinned  string
+	ring    []string
+	next    int
 	secrets = map[string]struct{}{}
 )
 
-// Secret registers a value that must never be written to the log. Short values are ignored: they
-// would replace ordinary words.
-func Secret(s string) {
-	if len(s) < 8 {
+// Pin registers the account's own token so a flood of transient or cast tokens never evicts it.
+func Pin(s string) {
+	if len(s) < 8 || len(s) > maxSecretLen {
 		return
 	}
 	mu.Lock()
-	secrets[s] = struct{}{}
+	pinned = s
 	mu.Unlock()
+}
+
+// Secret registers a value that must never be written to the log. Short values are ignored (they
+// would replace ordinary words), as are overly long ones, and at most maxSecrets recent values are
+// kept so unauthenticated LAN requests cannot grow the set without bound.
+func Secret(s string) {
+	if len(s) < 8 || len(s) > maxSecretLen {
+		return
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if s == pinned {
+		return
+	}
+	if _, ok := secrets[s]; ok {
+		return
+	}
+	if len(ring) < maxSecrets {
+		ring = append(ring, s)
+		secrets[s] = struct{}{}
+		return
+	}
+	delete(secrets, ring[next])
+	ring[next] = s
+	secrets[s] = struct{}{}
+	next = (next + 1) % maxSecrets
 }
 
 // queryToken is a token in a query string or a header-like dump: X-Plex-Token=..., token=...,
@@ -35,6 +68,9 @@ var queryToken = regexp.MustCompile(`(?i)((?:x-plex-token|token|authToken)["']?\
 // String is s with every secret and token-looking value replaced.
 func String(s string) string {
 	mu.RLock()
+	if pinned != "" && strings.Contains(s, pinned) {
+		s = strings.ReplaceAll(s, pinned, "<token>")
+	}
 	for sec := range secrets {
 		if strings.Contains(s, sec) {
 			s = strings.ReplaceAll(s, sec, "<token>")

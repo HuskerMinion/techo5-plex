@@ -5,7 +5,6 @@ import (
 	"errors"
 	"log/slog"
 	"slices"
-	"strings"
 	"sync"
 	"time"
 
@@ -216,9 +215,10 @@ func (v *Voice) answer(c *addonapi.Client, ce addonapi.CommandEvent) {
 		}
 		return
 	}
+	gate := &replyGate{late: ce.Call == 0}
 	done := make(chan string, 1)
 	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), commandFor)
+		ctx, cancel := context.WithTimeout(withGate(context.Background(), gate), commandFor)
 		defer cancel()
 		done <- v.Command(ctx, ce.Command, ce.Args)
 	}()
@@ -229,14 +229,11 @@ func (v *Voice) answer(c *addonapi.Client, ce addonapi.CommandEvent) {
 	select {
 	case text = <-done:
 	case <-time.After(ReplyWithin):
-		text = Pending(ce.Command, ce.Args)
-		// The answer comes too late to be heard. A question in it was never asked, so it may not wait
-		// for an answer: "resume" said for something else would start it.
-		go func() {
-			if late := <-done; strings.HasSuffix(late, "?") {
-				v.answered()
-			}
-		}()
+		if gate.expire() {
+			text = Pending(ce.Command, ce.Args)
+		} else {
+			text = <-done
+		}
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()

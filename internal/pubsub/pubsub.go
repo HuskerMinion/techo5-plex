@@ -1,7 +1,7 @@
 // Package pubsub holds the account's socket to plex.tv open. Plex's phone and TV apps list a player
 // only while plex.tv says it is present, and present is having this socket open: a player found on
 // the network alone is no longer enough for them. What comes down it are Plex's own messages; the
-// format is not documented, so every frame is logged (token-free, cut short) until it is known, and a
+// format is not documented, so every frame is logged at debug level (token-free, cut short), and a
 // frame that names a player command is run against the Companion server's own handlers.
 package pubsub
 
@@ -89,7 +89,7 @@ func frame(msg []byte, token string, handler http.Handler) {
 	if len(text) > 600 {
 		text = text[:600] + "…"
 	}
-	slog.Info("plex: a message on the account's socket", "msg", text)
+	slog.Debug("plex: a message on the account's socket", "msg", text)
 
 	var m map[string]json.RawMessage
 	if json.Unmarshal(msg, &m) != nil {
