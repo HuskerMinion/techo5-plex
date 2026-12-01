@@ -29,7 +29,7 @@ type Linker interface {
 	Status() plextv.Status
 	Start() (string, error)
 	Cancel()
-	Unlink() error
+	Unlink(id string) error
 }
 
 // Page is the page.
@@ -59,7 +59,7 @@ func (pg *Page) Handler() http.Handler {
 	m.HandleFunc("GET /status.json", pg.status)
 	m.HandleFunc("POST /link", pg.action(func() error { _, err := pg.L.Start(); return err }))
 	m.HandleFunc("POST /cancel", pg.action(func() error { pg.L.Cancel(); return nil }))
-	m.HandleFunc("POST /unlink", pg.action(pg.L.Unlink))
+	m.HandleFunc("POST /unlink", pg.actionR(func(r *http.Request) error { return pg.L.Unlink(r.PostFormValue("account")) }))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !netguard.Home(netguard.RemoteIP(r)) || !netguard.HostIsAddress(r.Host) {
 			http.Error(w, "open this page at the device's address, from the home network", http.StatusForbidden)
@@ -88,13 +88,18 @@ func (pg *Page) sameOrigin(r *http.Request) bool {
 }
 
 func (pg *Page) action(fn func() error) http.HandlerFunc {
+	return pg.actionR(func(*http.Request) error { return fn() })
+}
+
+// actionR is a button whose action reads the form (which account to unlink).
+func (pg *Page) actionR(fn func(*http.Request) error) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		r.Body = http.MaxBytesReader(w, r.Body, 4<<10)
 		if !pg.sameOrigin(r) {
 			http.Error(w, "reload the page and try again", http.StatusForbidden)
 			return
 		}
-		if err := fn(); err != nil {
+		if err := fn(r); err != nil {
 			slog.Warn("plex: a button on the page failed", "err", err)
 		}
 		http.Redirect(w, r, "/", http.StatusSeeOther)
@@ -153,23 +158,31 @@ h1{font-size:1.4rem;margin:0 0 16px}
 button{font:inherit;padding:8px 18px;border-radius:8px;border:1px solid var(--muted);background:transparent;color:var(--fg);cursor:pointer}
 button.primary{background:var(--accent);border-color:var(--accent);color:#1d1d1b}
 form{display:inline}
+ul.accounts{list-style:none;padding:0;margin:8px 0 16px}ul.accounts li{display:flex;justify-content:space-between;align-items:center;padding:6px 0}
 </style></head><body><main>
 <h1>Plex on {{.Name}}</h1>
 {{if .Renderer}}<div class="card warn">{{.Renderer}}</div>{{end}}
 <div class="card">
 {{if .S.Linked}}
-<p>Linked to Plex{{if .S.User}} as <strong>{{.S.User}}</strong>{{end}}.</p>
-<form method="post" action="/unlink"><input type="hidden" name="form" value="{{.Form}}"><button>Unlink</button></form>
-{{else if .S.Waiting}}
+<p>Linked to Plex. Each account's Plex apps list this player{{if gt (len .S.Accounts) 1}}; voice uses the first{{end}}:</p>
+<ul class="accounts">{{range .S.Accounts}}
+<li><strong>{{if .User}}{{.User}}{{else}}(an account){{end}}</strong>
+<form method="post" action="/unlink"><input type="hidden" name="form" value="{{$.Form}}"><input type="hidden" name="account" value="{{.ID}}"><button>Unlink</button></form></li>
+{{end}}</ul>
+{{end}}
+{{if .S.Waiting}}
 {{if .S.Code}}<p>Go to <strong>{{.LinkURL}}</strong> and enter:</p><p class="code">{{.S.Code}}</p>
-<p class="muted">The code is good for a few minutes. This page updates by itself.</p>
+<p class="muted">The code links the account signed in to plex.tv where you enter it: in a Plex Home,
+switch to that member first. It is good for a few minutes, and this page updates by itself.</p>
 {{else}}<p class="muted">Asking plex.tv for a code…</p>{{end}}
 <form method="post" action="/cancel"><input type="hidden" name="form" value="{{.Form}}"><button>Cancel</button></form>
 {{else}}
-<p>Not linked. Casting from Plex apps on this network can work without an account; linking lets
-the Plex apps that only list your account's players find it too.</p>
+{{if not .S.Linked}}<p>Not linked. Casting from Plex apps on this network can work without an account; linking lets
+the Plex apps that only list your account's players find it too.</p>{{else}}
+<p class="muted">In a Plex Home, each member's apps only list players linked to their own account:
+link theirs too.</p>{{end}}
 {{if .S.Err}}<p class="warn">{{.S.Err}}</p>{{end}}
-<form method="post" action="/link"><input type="hidden" name="form" value="{{.Form}}"><button class="primary">Link</button></form>
+<form method="post" action="/link"><input type="hidden" name="form" value="{{.Form}}"><button class="primary">{{if .S.Linked}}Link another account{{else}}Link{{end}}</button></form>
 {{end}}
 </div>
 <div class="card"><p class="muted">{{if .Title}}{{.State}}: {{.Title}}{{else}}Nothing playing.{{end}}</p></div>

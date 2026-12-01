@@ -102,7 +102,14 @@ func TestLinkAndUnlink(t *testing.T) {
 	}
 	fp.mu.Unlock()
 
-	if err := l.Unlink(); err != nil {
+	accts := l.Status().Accounts
+	if len(accts) != 1 || accts[0].User != "kim" || accts[0].ID == "" {
+		t.Fatalf("accounts %+v", accts)
+	}
+	if err := l.Unlink("not-linked"); err != ErrNoSuchAccount {
+		t.Fatalf("unlink of nobody: %v", err)
+	}
+	if err := l.Unlink(accts[0].ID); err != nil {
 		t.Fatal(err)
 	}
 	if store.Get().Linked() || store.Get().ClientID != "client-1" {
@@ -256,5 +263,32 @@ func TestServers(t *testing.T) {
 	}
 	if fmt.Sprint(got) != fmt.Sprint(want) {
 		t.Errorf("servers\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+}
+
+// Two accounts: both listed, each registered, and one unlinked leaves the other.
+func TestTwoAccounts(t *testing.T) {
+	store, err := state.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = store.Update(func(s *state.State) {
+		_ = s.Add(state.Account{Token: "token-one-abc", User: "kim", UserID: "1"})
+		_ = s.Add(state.Account{Token: "token-two-def", User: "lee", UserID: "2"})
+	})
+	fp := &fakePlex{}
+	srv := httptest.NewServer(fp)
+	defer srv.Close()
+	c := &Client{ID: NewIdentity("client-1", "Kitchen", "0.4.0", ""), API: srv.URL + "/api/v2", Devices: srv.URL, HTTP: srv.Client()}
+	l := NewLinker(c, store, nil)
+	st := l.Status()
+	if !st.Linked || st.User != "kim" || len(st.Accounts) != 2 || st.Accounts[1] != (AccountView{User: "lee", ID: "2"}) {
+		t.Fatalf("status %+v", st)
+	}
+	if err := l.Unlink("1"); err != nil {
+		t.Fatal(err)
+	}
+	if g := store.Get(); len(g.Accounts) != 1 || g.Primary().User != "lee" {
+		t.Fatalf("after unlinking kim %+v", g)
 	}
 }

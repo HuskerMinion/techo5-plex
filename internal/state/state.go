@@ -1,5 +1,5 @@
 // Package state keeps what the add-on must remember across restarts: the client identifier Plex knows
-// the device by, and the linked account (its token and name). One JSON file, mode 0600, written whole
+// the device by, and the linked accounts (each its token and name). One JSON file, mode 0600, written whole
 // to a temporary file and renamed over the old one, so a power cut leaves the old file or the new one.
 package state
 
@@ -19,13 +19,78 @@ type State struct {
 	// ClientID is the X-Plex-Client-Identifier: made once and kept, because plex.tv binds the
 	// account's token to it and every controller dedupes players on it.
 	ClientID string `json:"clientIdentifier"`
-	Token    string `json:"token,omitempty"`
-	User     string `json:"user,omitempty"`
-	UserID   string `json:"userID,omitempty"`
+	// Accounts are the linked Plex accounts, the first linked first. Every one lists the player in
+	// its own apps (a Plex Home member's apps only see players linked to their account); voice uses
+	// the first.
+	Accounts []Account `json:"accounts,omitempty"`
+
+	// Token, User and UserID are the one account of a file from before 0.4.0, read into Accounts by
+	// Open and not written again.
+	Token  string `json:"token,omitempty"`
+	User   string `json:"user,omitempty"`
+	UserID string `json:"userID,omitempty"`
 }
 
+// Account is one linked Plex account.
+type Account struct {
+	Token  string `json:"token"`
+	User   string `json:"user,omitempty"`
+	UserID string `json:"userID,omitempty"`
+}
+
+// MaxAccounts bounds the accounts linked at once (a Plex Home has at most 15 members).
+const MaxAccounts = 15
+
 // Linked is whether an account is linked.
-func (s State) Linked() bool { return s.Token != "" }
+func (s State) Linked() bool { return len(s.Accounts) > 0 }
+
+// Primary is the first linked account, the one voice uses; empty when none is.
+func (s State) Primary() Account {
+	if len(s.Accounts) == 0 {
+		return Account{}
+	}
+	return s.Accounts[0]
+}
+
+// Tokens are the linked accounts' tokens, the first first.
+func (s State) Tokens() []string {
+	out := make([]string, 0, len(s.Accounts))
+	for _, a := range s.Accounts {
+		out = append(out, a.Token)
+	}
+	return out
+}
+
+// Add links an account, or replaces the one of the same user (a link again gives a new token); a new
+// one past MaxAccounts is refused.
+func (s *State) Add(a Account) error {
+	// A new slice every time: the store's copy shares the old one until the update is written.
+	accts := append([]Account(nil), s.Accounts...)
+	for i, old := range accts {
+		if (a.UserID != "" && old.UserID == a.UserID) || old.Token == a.Token {
+			accts[i] = a
+			s.Accounts = accts
+			return nil
+		}
+	}
+	if len(accts) >= MaxAccounts {
+		return fmt.Errorf("at most %d accounts can be linked", MaxAccounts)
+	}
+	s.Accounts = append(accts, a)
+	return nil
+}
+
+// Remove unlinks the account of userID (or, for an account whose user id was never read, of that
+// token), and answers it; ok is false when there is none.
+func (s *State) Remove(userID string) (Account, bool) {
+	for i, a := range s.Accounts {
+		if (userID != "" && a.UserID == userID) || (a.UserID == "" && a.Token == userID) {
+			s.Accounts = append(append([]Account(nil), s.Accounts[:i]...), s.Accounts[i+1:]...)
+			return a, true
+		}
+	}
+	return Account{}, false
+}
 
 // Store is the file and a copy of it in memory.
 type Store struct {
@@ -53,8 +118,18 @@ func Open(dir string) (*Store, error) {
 			return nil, fmt.Errorf("%s is not readable: %w", st.path, err)
 		}
 	}
+	changed := false
 	if st.s.ClientID == "" {
-		st.s.ClientID = NewUUID()
+		st.s.ClientID, changed = NewUUID(), true
+	}
+	// A file from before 0.4.0: its one account becomes the first of the list.
+	if st.s.Token != "" {
+		if len(st.s.Accounts) == 0 {
+			st.s.Accounts = []Account{{Token: st.s.Token, User: st.s.User, UserID: st.s.UserID}}
+		}
+		st.s.Token, st.s.User, st.s.UserID, changed = "", "", "", true
+	}
+	if changed {
 		if err := st.writeLocked(); err != nil {
 			return nil, err
 		}
@@ -66,7 +141,9 @@ func Open(dir string) (*Store, error) {
 func (st *Store) Get() State {
 	st.mu.Lock()
 	defer st.mu.Unlock()
-	return st.s
+	s := st.s
+	s.Accounts = append([]Account(nil), s.Accounts...)
+	return s
 }
 
 // Update changes the state and writes it. The client identifier cannot be cleared.

@@ -8,6 +8,7 @@ import (
 	"context"
 	"log/slog"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 )
@@ -20,22 +21,35 @@ const (
 
 var (
 	mu      sync.RWMutex
-	pinned  string
+	pinned  []string // the linked accounts' own tokens
 	ring    []string
 	next    int
 	secrets = map[string]struct{}{}
 	kept    []string // the account's server and transient tokens: Keep's, apart from LAN casts'
 )
 
-// Pin registers the account's own token so a flood of transient or cast tokens never evicts it.
+// maxPinned bounds the pinned tokens: the linked accounts', a few more for relinks.
+const maxPinned = 32
+
+// Pin registers a linked account's own token so a flood of transient or cast tokens never evicts it.
+// An unlinked account's token stays pinned: it was the account's, and may still be in use until it
+// is revoked.
 func Pin(s string) {
 	if len(s) < 8 || len(s) > maxSecretLen {
 		return
 	}
 	mu.Lock()
-	pinned = s
-	mu.Unlock()
+	defer mu.Unlock()
+	if slices.Contains(pinned, s) {
+		return
+	}
+	if len(pinned) >= maxPinned {
+		pinned = pinned[1:]
+	}
+	pinned = append(pinned, s)
 }
+
+func isPinned(s string) bool { return slices.Contains(pinned, s) }
 
 // Keep registers one of the account's own server or transient tokens. They are kept apart from
 // Secret's, so a flood of casts on the network can't push them out; at most maxKept are kept, the
@@ -46,7 +60,7 @@ func Keep(s string) {
 	}
 	mu.Lock()
 	defer mu.Unlock()
-	if s == pinned {
+	if isPinned(s) {
 		return
 	}
 	for i, k := range kept {
@@ -70,7 +84,7 @@ func Secret(s string) {
 	}
 	mu.Lock()
 	defer mu.Unlock()
-	if s == pinned {
+	if isPinned(s) {
 		return
 	}
 	if _, ok := secrets[s]; ok {
@@ -94,8 +108,10 @@ var queryToken = regexp.MustCompile(`(?i)((?:x-plex-token|token|authToken)["']?\
 // String is s with every secret and token-looking value replaced.
 func String(s string) string {
 	mu.RLock()
-	if pinned != "" && strings.Contains(s, pinned) {
-		s = strings.ReplaceAll(s, pinned, "<token>")
+	for _, p := range pinned {
+		if strings.Contains(s, p) {
+			s = strings.ReplaceAll(s, p, "<token>")
+		}
 	}
 	for sec := range secrets {
 		if strings.Contains(s, sec) {

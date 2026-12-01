@@ -11,8 +11,9 @@ import (
 )
 
 type fakeLinker struct {
-	st      plextv.Status
-	started int
+	st       plextv.Status
+	started  int
+	unlinked []string
 }
 
 func (f *fakeLinker) Status() plextv.Status { return f.st }
@@ -21,8 +22,11 @@ func (f *fakeLinker) Start() (string, error) {
 	f.st = plextv.Status{Waiting: true, Code: "AB12"}
 	return "AB12", nil
 }
-func (f *fakeLinker) Cancel()       { f.st = plextv.Status{} }
-func (f *fakeLinker) Unlink() error { f.st = plextv.Status{}; return nil }
+func (f *fakeLinker) Cancel() { f.st = plextv.Status{} }
+func (f *fakeLinker) Unlink(id string) error {
+	f.unlinked = append(f.unlinked, id)
+	return nil
+}
 
 func do(h http.Handler, method, target, remote, host string, form url.Values) *httptest.ResponseRecorder {
 	var r *http.Request
@@ -73,5 +77,22 @@ func TestTheRendererProblemIsShown(t *testing.T) {
 	w := do(pg.Handler(), "GET", "/", "192.168.1.5:1", "192.168.1.9", nil)
 	if !strings.Contains(w.Body.String(), "turn on DLNA in TECHO5") {
 		t.Error(w.Body.String())
+	}
+}
+
+// Linked accounts are listed, each with its own Unlink, and Link another account is offered.
+func TestTheAccountsAreListed(t *testing.T) {
+	fl := &fakeLinker{st: plextv.Status{Linked: true, User: "kim", Accounts: []plextv.AccountView{{User: "kim", ID: "1"}, {User: "lee", ID: "2"}}}}
+	pg := New(fl, func() string { return "Kitchen" }, func() string { return "" }, nil)
+	h := pg.Handler()
+	const lan, host = "192.168.1.5:5000", "192.168.1.9:32501"
+	body := do(h, "GET", "/", lan, host, nil).Body.String()
+	for _, want := range []string{"kim", "lee", `name="account" value="2"`, "Link another account", "voice uses the first"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("page has no %q", want)
+		}
+	}
+	if w := do(h, "POST", "/unlink", lan, host, url.Values{"form": {pg.form}, "account": {"2"}}); w.Code != http.StatusSeeOther || len(fl.unlinked) != 1 || fl.unlinked[0] != "2" {
+		t.Errorf("unlink lee: %d %v", w.Code, fl.unlinked)
 	}
 }
