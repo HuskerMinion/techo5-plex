@@ -126,11 +126,12 @@ func main() {
 		if machine == "" {
 			return ""
 		}
-		key := machine + "|" + strings.ToLower(host)
+		accts := store.Get().Tokens()
+		// The linked accounts are part of the key: a link or an unlink asks again.
+		key := machine + "|" + strings.ToLower(host) + "|" + strings.Join(accts, ",")
 		if access, ok := tokens.get(key); ok {
 			return access
 		}
-		accts := store.Get().Tokens()
 		cctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 		defer cancel()
 		type answer struct {
