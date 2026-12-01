@@ -15,6 +15,7 @@ import (
 const (
 	maxSecretLen = 512
 	maxSecrets   = 64
+	maxKept      = 32
 )
 
 var (
@@ -23,6 +24,7 @@ var (
 	ring    []string
 	next    int
 	secrets = map[string]struct{}{}
+	kept    []string // the account's server and transient tokens: Keep's, apart from LAN casts'
 )
 
 // Pin registers the account's own token so a flood of transient or cast tokens never evicts it.
@@ -33,6 +35,30 @@ func Pin(s string) {
 	mu.Lock()
 	pinned = s
 	mu.Unlock()
+}
+
+// Keep registers one of the account's own server or transient tokens. They are kept apart from
+// Secret's, so a flood of casts on the network can't push them out; at most maxKept are kept, the
+// oldest going first, and a library read registers the ones in use again.
+func Keep(s string) {
+	if len(s) < 8 || len(s) > maxSecretLen {
+		return
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if s == pinned {
+		return
+	}
+	for i, k := range kept {
+		if k == s {
+			kept = append(append(kept[:i:i], kept[i+1:]...), s) // newest again
+			return
+		}
+	}
+	if len(kept) >= maxKept {
+		kept = kept[1:]
+	}
+	kept = append(kept, s)
 }
 
 // Secret registers a value that must never be written to the log. Short values are ignored (they
@@ -74,6 +100,11 @@ func String(s string) string {
 	for sec := range secrets {
 		if strings.Contains(s, sec) {
 			s = strings.ReplaceAll(s, sec, "<token>")
+		}
+	}
+	for _, k := range kept {
+		if strings.Contains(s, k) {
+			s = strings.ReplaceAll(s, k, "<token>")
 		}
 	}
 	mu.RUnlock()

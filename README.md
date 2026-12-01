@@ -254,7 +254,8 @@ to write.
 
 It works on every device with the add-on, and plays on the device you spoke to, found the way Stoney
 does it: the device that heard the sentence, else the one whose voice satellite is answering. Typed in
-Assist instead, it uses the device named in `fallback:` in the file, if you set one.
+Assist instead, it uses the device set in `fallback:` (in the `techo5_plex` script's `variables:`), by
+its ESPHome name, like `kitchen`, if you set one.
 
 It understands "play {title} on plex" ("from plex" and "in plex" too; also with "from the beginning",
 or "season {n} episode {n}", before "on plex"), "pause plex", "stop plex", "next episode", "resume"
@@ -278,6 +279,14 @@ on spotify" or naming a speaker keeps it for music if your automation handles th
 Home Assistant names the add-on's entities after its name in the catalog, Plex Player:
 `binary_sensor.kitchen_plex_player_asking`, `binary_sensor.kitchen_plex_player_paused`, and a button
 for each command without arguments (`button.kitchen_plex_player_pause` and so on), for a dashboard.
+With an area set on the device, the ids start with the area too
+(`binary_sensor.guest_bedroom_guest_bedroom_plex_player_asking`); the package finds them either way.
+
+Your own scripts and automations can call `script.techo5_plex` with `intent:` set to `play`,
+`play_if_known` (plays only a title in your library, and answers nothing otherwise), `pause`,
+`pause_if_plex` (pauses Plex if it plays, and answers nothing otherwise), `stop`, `next_episode`,
+`resume` (Plex if it is paused, else whatever the device has paused), `resume_plex` (Plex only) or
+`start`, with `title`, `season` and `episode` where they apply, and `device_id` for the device.
 The commands can also be called from any script or automation with the `addon_command` action (see
 [actions.md](https://github.com/HuskerMinion/techo5/blob/main/docs/actions.md)): `title`, `season`,
 `episode` and `answer` are strings, `from_start` is `true` or `false`.
@@ -310,9 +319,10 @@ add-on's writes for voice come to a line in its log each time it connects to TEC
   casts to, not only this one. To choose audio or subtitles, do it on the film's page before you cast,
   or change them during the film from a Plex phone app used as a remote.
 - **The action is found by the device's name.** The package finds the add-on's sensors on the device
-  that heard you (whatever Home Assistant named them; with an area set, their ids start with it), and
-  calls `esphome.<device name>_addon_command`, the device's name as ESPHome made it when it was added.
-  That holds unless the device itself was renamed in ESPHome afterwards.
+  that heard you, whatever Home Assistant named them, and calls `esphome.<name>_addon_command`, with
+  the device's name made into an action name the way TECHO5 makes it (lowercase letters and digits,
+  anything else one `_`: "Mom's Office" is `mom_s_office`). That holds unless the device was renamed in
+  Home Assistant, or its name has no letters or digits at all.
 - **One command at a time.** A play that takes long (a large library read again because a title was
   not found) holds the next command, a pause say, until it is done, for at most 45 seconds.
 - **Changing tracks needs a linked account.** The server keeps a film's chosen tracks per file, and

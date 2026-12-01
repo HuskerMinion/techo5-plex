@@ -30,7 +30,7 @@ import (
 // Source is a server as the player plays from it.
 type Source = companion.Source
 
-var secret = redact.Secret
+var secret = redact.Keep
 
 // The commands, as addon.json declares them.
 const (

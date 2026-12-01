@@ -106,9 +106,9 @@ script:
       device_id:
         description: The device that heard it (trigger.device_id)
     variables:
-      fallback: "" # the device used when nothing heard it (typed in Assist): its name, like kitchen
+      fallback: "" # the device used when nothing heard it (typed in Assist): its ESPHome name, like kitchen
       # The device: the one that heard it, else the one whose voice satellite is answering now, else
-      # the fallback. Its name comes from the add-on's asking sensor on that device.
+      # the fallback.
       heard: >-
         {%- set d = device_id | default('') -%}
         {%- if not d -%}
@@ -118,16 +118,33 @@ script:
         {{- d -}}
       satellite: >-
         {{ (device_entities(heard) | select('match', 'assist_satellite[.]') | first | default('')) if heard else '' }}
-      # The add-on's sensor on the device that heard it. Its id starts with whatever Home Assistant
-      # made of the device's area and name ("guest_bedroom_guest_bedroom_..."), so it is found, not built.
+      # The add-on's asking sensor on that device. Its id starts with whatever Home Assistant made of the
+      # device's area and name ("guest_bedroom_guest_bedroom_..."), so it is found, not built. With
+      # nothing heard, it is the sensor of the device whose ESPHome name is the fallback.
       found: >-
-        {{ (device_entities(heard) | select('match', 'binary_sensor[.].+_plex_player_asking$')
-            | first | default('')) if heard else '' }}
-      # The name its ESPHome actions go by (esphome.<name>_addon_command): the device's own name,
-      # which an area doesn't change; else the fallback.
-      device: "{{ (device_attr(heard, 'name') | slugify) if found else fallback }}"
-      asking: "{{ found if found else ('binary_sensor.' ~ fallback ~ '_plex_player_asking' if fallback else '') }}"
-      paused: "{{ asking | regex_replace('_asking$', '_paused') if asking else '' }}"
+        {%- set ns = namespace(e='') -%}
+        {%- if heard -%}
+          {%- set ns.e = device_entities(heard) | select('match', 'binary_sensor[.].+_plex_player_asking$')
+                | first | default('') -%}
+        {%- elif fallback -%}
+          {%- for e in states.binary_sensor | map(attribute='entity_id')
+                | select('match', 'binary_sensor[.].+_plex_player_asking$') -%}
+            {%- if not ns.e and (device_attr(e, 'name') | lower | regex_replace('[^a-z0-9]+', '_')
+                  | regex_replace('^_+|_+$', '')) == fallback -%}
+              {%- set ns.e = e -%}
+            {%- endif -%}
+          {%- endfor -%}
+        {%- endif -%}
+        {{- ns.e -}}
+      # (device_attr takes the sensor itself: this script's device_id field hides the device_id function.)
+      # The name its ESPHome actions go by (esphome.<name>_addon_command), made from the device's name
+      # the way TECHO5 makes it: lowercase letters and digits, anything else one "_". An area doesn't
+      # change it.
+      device: >-
+        {{ (device_attr(found, 'name') | lower | regex_replace('[^a-z0-9]+', '_')
+            | regex_replace('^_+|_+$', '')) if found else '' }}
+      asking: "{{ found }}"
+      paused: "{{ found | regex_replace('_asking$', '_paused') if found else '' }}"
       # The device has the add-on, with voice: its asking sensor is there.
       plex_here: "{{ device != '' and states(asking) not in ['unknown', 'unavailable'] }}"
       # An answer goes to choose only while the add-on asks; resume goes to Plex only while Plex is

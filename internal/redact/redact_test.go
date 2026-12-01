@@ -47,3 +47,20 @@ func TestSecretSetIsBoundedAndKeepsPinned(t *testing.T) {
 		t.Fatalf("expected pinned and newest transient redacted: %s", got)
 	}
 }
+
+// The account's server tokens are kept apart: casts on the network can't push them out.
+func TestKeptTokensSurviveAFloodOfCasts(t *testing.T) {
+	Keep("server-token-abcdef")
+	for i := 0; i < 3*maxSecrets; i++ {
+		Secret(fmt.Sprintf("cast-token-%08d", i))
+	}
+	if got := String("x server-token-abcdef y"); got != "x <token> y" {
+		t.Fatalf("server token after a flood: %q", got)
+	}
+	for i := 0; i < 2*maxKept; i++ {
+		Keep(fmt.Sprintf("kept-token-%08d", i))
+	}
+	if len(kept) > maxKept {
+		t.Fatalf("kept %d", len(kept))
+	}
+}
