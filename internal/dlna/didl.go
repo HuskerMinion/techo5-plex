@@ -35,7 +35,9 @@ func DIDL(m Meta) string {
 		` xmlns:dc="http://purl.org/dc/elements/1.1/"` +
 		` xmlns:upnp="urn:schemas-upnp-org:metadata-1-0/upnp/"` +
 		` xmlns:techo5="urn:techo5:dlna">`)
-	b.WriteString(`<item id="plex" parentID="0" restricted="1">`)
+	// techo5:source names the sender on TECHO5's Now Playing and Home Assistant's source sensor
+	// (TECHO5 v1.6.58 and up); TECHO5 shows "DLNA" without it, other renderers ignore it.
+	b.WriteString(`<item id="plex" parentID="0" restricted="1" techo5:source="Plex">`)
 	b.WriteString(`<dc:title>` + Escape(orDefault(m.Title, "Plex")) + `</dc:title>`)
 	if m.Artist != "" {
 		b.WriteString(`<upnp:artist>` + Escape(m.Artist) + `</upnp:artist>`)

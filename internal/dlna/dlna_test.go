@@ -189,4 +189,16 @@ func TestDIDL(t *testing.T) {
 	if r.Res.Start != "0:53:00" {
 		t.Errorf("start %q, want 0:53:00", r.Res.Start)
 	}
+	// The sender is named Plex on TECHO5's Now Playing, in its namespace, on the item.
+	var src struct {
+		Item struct {
+			Source string `xml:"urn:techo5:dlna source,attr"`
+		} `xml:"item"`
+	}
+	if err := xml.Unmarshal([]byte(dlna.DIDL(m)), &src); err != nil {
+		t.Fatal(err)
+	}
+	if src.Item.Source != "Plex" {
+		t.Errorf("source %q, want Plex", src.Item.Source)
+	}
 }
