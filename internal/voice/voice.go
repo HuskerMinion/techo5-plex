@@ -73,6 +73,8 @@ type Voice struct {
 	local   *companion.Local
 	lib     library
 	reading atomic.Bool // the library is being read in the background (readSoon)
+	// noScreen: the device has no screen (a Dot), so it plays no films or TV, all voice plays.
+	noScreen atomic.Bool
 
 	tmu        sync.Mutex
 	transients map[string]transient // by server machine

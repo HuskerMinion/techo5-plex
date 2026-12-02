@@ -140,6 +140,7 @@ func (v *Voice) Serve(ctx context.Context, socket string, media *Media) {
 			continue
 		}
 		w := c.Welcome()
+		v.noScreen.Store(w.Device.Family != "" && w.Device.Width == 0)
 		slog.Info("plex: voice commands on", "api", w.API,
 			"media", slices.Contains(w.Capabilities, addonapi.CapMedia))
 		wait, said = 2*time.Second, false
@@ -215,6 +216,22 @@ func (v *Voice) answer(c *addonapi.Client, ce addonapi.CommandEvent) {
 		}
 		return
 	}
+	// No screen: what voice plays is films and TV, so a play is declined before anything is looked up
+	// or asked, and one music could have ("play X" that Home Assistant tries here first) is left to it.
+	if v.noScreen.Load() && playsVideo(ce.Command) {
+		text := NoScreen
+		if ce.Command == CmdPlay && flag(ce.Args, ArgIfKnown) {
+			text = ""
+		}
+		if ce.Call != 0 {
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+			defer cancel()
+			if err := c.ReplyCommand(ctx, ce.Call, true, text); err != nil {
+				slog.Debug("plex: a command's answer was not taken", "err", err)
+			}
+		}
+		return
+	}
 	gate := &replyGate{late: ce.Call == 0}
 	done := make(chan string, 1)
 	go func() {
@@ -240,4 +257,16 @@ func (v *Voice) answer(c *addonapi.Client, ce addonapi.CommandEvent) {
 	if err := c.ReplyCommand(ctx, ce.Call, true, text); err != nil {
 		slog.Debug("plex: a command's answer was not taken", "err", err)
 	}
+}
+
+// NoScreen is the answer to a play on a device without a screen.
+const NoScreen = "This device has no screen, so it can't play Plex films or TV."
+
+// playsVideo says whether a command starts a film or an episode playing.
+func playsVideo(cmd string) bool {
+	switch cmd {
+	case CmdPlay, CmdPlayEpisode, CmdRestart, CmdNextEpisode, CmdChoose:
+		return true
+	}
+	return false
 }

@@ -192,9 +192,13 @@ type device struct {
 	cur    addonapi.MediaState
 
 	entities map[string]any
+	noScreen bool // a Dot
 }
 
 func (d *device) Info() addonapi.Device {
+	if d.noScreen {
+		return addonapi.Device{Family: "dot", Language: "en", Version: "test"}
+	}
 	return addonapi.Device{Family: "show", Width: 960, Height: 480, Language: "en", Version: "test"}
 }
 func (d *device) Settings(string) map[string]any                           { return nil }
@@ -356,13 +360,16 @@ type rig struct {
 
 // newRig is the add-on's voice connected to the daemon's own server for the API, with addon.json's
 // grant, against a fake Plex server.
-func newRig(t *testing.T) *rig {
+func newRig(t *testing.T) *rig { t.Helper(); return newRigOn(t, &device{}) }
+
+// newRigOn is newRig on the device given.
+func newRigOn(t *testing.T, dev *device) *rig {
 	t.Helper()
 	m := readManifest(t)
 	if m.ID != addonID || m.API != 1 {
 		t.Fatalf("addon.json: id %q, api %d", m.ID, m.API)
 	}
-	g := &rig{pms: newPMS(t), dev: &device{}, linked: accountToken}
+	g := &rig{pms: newPMS(t), dev: dev, linked: accountToken}
 	dir, err := os.MkdirTemp("", "t5plex")
 	if err != nil {
 		t.Fatal(err)
@@ -1089,6 +1096,32 @@ func TestPlayIfKnown(t *testing.T) {
 	}
 	if g.dev.played() != 1 {
 		t.Fatal("the known title did not play")
+	}
+}
+
+// On a device without a screen, a play is declined at once, before any question, and a "play X" Home
+// Assistant tries here first is left to music even for a title in the library.
+func TestNoScreenDeclinesPlays(t *testing.T) {
+	g := newRigOn(t, &device{noScreen: true})
+	if got := g.say(t, CmdPlay, map[string]any{"title": "inception", "if_known": true}); got != "" {
+		t.Errorf("play if known: %q, want nothing (music has it)", got)
+	}
+	for _, c := range []struct {
+		cmd  string
+		args map[string]any
+	}{
+		{CmdPlay, map[string]any{"title": "inception"}},
+		{CmdPlayEpisode, map[string]any{"title": "fargo", "season": "1", "episode": "1"}},
+		{CmdRestart, nil},
+		{CmdNextEpisode, nil},
+		{CmdChoose, map[string]any{"answer": "resume"}},
+	} {
+		if got := g.say(t, c.cmd, c.args); got != NoScreen {
+			t.Errorf("%s: %q", c.cmd, got)
+		}
+	}
+	if g.dev.played() != 0 {
+		t.Fatal("something was played on a device without a screen")
 	}
 }
 

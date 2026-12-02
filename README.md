@@ -1,7 +1,7 @@
 # techo5-plex
 
-A Plex player add-on for [TECHO5](https://github.com/HuskerMinion/techo5). It makes an Echo Show running
-TECHO5 show up as a player in Plex apps, so you can cast music and video from Plex to it. What you cast is
+A Plex player add-on for [TECHO5](https://github.com/HuskerMinion/techo5). It makes an Echo Show, Echo Spot or
+TECHO5 Dot show up as a player in Plex apps, so you can cast music and video from Plex to it. What you cast is
 played by the device's own DLNA renderer, so songs come out of the speaker with Now Playing and films play
 full screen, the same way as any other DLNA cast. On a TECHO5 with the add-on API, it also takes voice
 commands from Home Assistant: "play The Office on Plex" plays the next episode on the device itself (see
@@ -63,10 +63,12 @@ It does not decode anything itself and does not need the internet to cast on you
 
 ## What you need
 
-- A device running TECHO5's Linux build with a screen: the Echo Show builds, including the Echo Show 8 2nd
-  gen and the Skylight. (The Echo Spot may work; it has not been tried.) It needs **TECHO5 v1.6.52 or
-  later**, whose DLNA renderer plays what a program on the device casts without asking on the screen, and
-  can seek in a film.
+- A device running TECHO5: the Echo Show builds (including the Echo Show 8 2nd gen and the Skylight),
+  the Echo Spot, or a TECHO5 Dot build. Installed from the setup page it needs **TECHO5 v1.6.57**
+  (Spot v1.4.57, Dot v1.0.84) or later; by hand, v1.6.52. Music plays on all of them. Films need a
+  screen, so a Dot plays music only and says so when asked for a film.
+- On TECHO5 v1.6.58 and later, Now Playing and Home Assistant show **Plex** as the source; before
+  that, **DLNA**.
 - **DLNA turned on** in TECHO5 (setup page, **Sound → Play to this device → DLNA**). For films, also
   **Screen → Video → Play videos** and **DLNA video**.
 - A **Plex Media Server** on the same network. Plex apps (Plex Web included) cast from a server on your
@@ -101,7 +103,7 @@ This is the manual way, and still works as it always has.
 1. Download the binary for your device from the [latest release](https://github.com/HuskerMinion/techo5-plex/releases/latest).
    Each one is built and attested by this repository's CI; check one with
    `gh attestation verify techo5-plex-arm --repo HuskerMinion/techo5-plex`. Pick the one for your device. `techo5-plex-arm` (32-bit ARM) runs on every Echo Show build,
-   including the Echo Show 5. `techo5-plex-arm64` is for the boards with a 64-bit kernel (Echo Show 8 2nd
+   including the Echo Show 5, and on the Echo Spot and the Dots. `techo5-plex-arm64` is for the boards with a 64-bit kernel (Echo Show 8 2nd
    gen, Skylight); if you are not sure, use `techo5-plex-arm`.
 
 2. Copy it to the device:
