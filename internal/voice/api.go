@@ -140,7 +140,9 @@ func (v *Voice) Serve(ctx context.Context, socket string, media *Media) {
 			continue
 		}
 		w := c.Welcome()
-		v.noScreen.Store(w.Device.Family != "" && w.Device.Width == 0)
+		// The Dot builds have no screen (the family is known from the start, unlike the screen's
+		// size, which is 0 until the display is up).
+		v.noScreen.Store(w.Device.Family == "dot")
 		slog.Info("plex: voice commands on", "api", w.API,
 			"media", slices.Contains(w.Capabilities, addonapi.CapMedia))
 		wait, said = 2*time.Second, false
