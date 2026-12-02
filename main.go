@@ -448,9 +448,9 @@ func (f *rendererFinder) problem() string {
 		return "Looking for the device's DLNA renderer…"
 	}
 	if f.hasVoice {
-		return "Casting from Plex apps needs the device's DLNA renderer (voice does not): turn on DLNA in TECHO5 (and Video and DLNA video for cast films). " + f.why
+		return "Casting from Plex apps needs the device's DLNA renderer (voice does not): turn on DLNA in TECHO5 (and, on a device with a screen, Video and DLNA video for cast films). " + f.why
 	}
-	return "The device's DLNA renderer is not answering: turn on DLNA in TECHO5 (and Video and DLNA video for films). " + f.why
+	return "The device's DLNA renderer is not answering: turn on DLNA in TECHO5 (and, on a device with a screen, Video and DLNA video for films). " + f.why
 }
 
 func (f *rendererFinder) run(ctx context.Context, named func(string)) {

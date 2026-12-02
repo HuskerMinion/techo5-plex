@@ -197,7 +197,7 @@ func (p *Player) start(ctx context.Context, req mediaRequest, it *item, offset t
 	if err != nil {
 		switch {
 		case dlna.IsFault(err, dlna.FaultIllegalMIME):
-			return errors.New("the device does not take video over DLNA: turn on Video and DLNA video in TECHO5")
+			return errors.New("the device does not take video over DLNA: a device without a screen plays music only; on one with a screen, turn on Video and DLNA video in TECHO5")
 		case dlna.IsFault(err, dlna.FaultTransition):
 			return errors.New("the device would not play it")
 		}

@@ -62,6 +62,9 @@ func (l *library) snapshot() ([]*Entry, time.Time, error) {
 // read lists the library of every server, and keeps it in place of the old one. A server that does
 // not answer is left out; none answering is an error, and the old list stays.
 func (v *Voice) readLibrary(ctx context.Context, token string) error {
+	if v.noScreen.Load() {
+		return nil // nothing voice could play here: no films or TV without a screen
+	}
 	list, err := v.Servers(ctx, token)
 	if err != nil {
 		v.lib.mu.Lock()
