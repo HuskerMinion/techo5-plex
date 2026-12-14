@@ -542,6 +542,12 @@ func (p *Player) tick(ctx context.Context) {
 	if advance {
 		if err := p.skip(ctx, 1); err != nil {
 			slog.Debug("plex: nothing to go on to", "err", err)
+			p.mu.Lock()
+			if p.cur == s && s.state == stateBuffering {
+				s.state, s.owned = stateStopped, false
+			}
+			p.mu.Unlock()
+			p.changed()
 		}
 		return
 	}
@@ -599,6 +605,12 @@ func (p *Player) observe(s *session, st string, pos dlna.Position, now time.Time
 		s.pos, s.posAt = last, now
 		ended := s.it.dur == 0 || last >= s.it.dur-10*time.Second
 		advance = ended && s.it.queue != "" && s.repeat != 1
+		if advance {
+			// Going on to the next item: buffering, not stopped, while it is fetched and handed over. A
+			// controller that polls in that gap (as Plexamp seems to) and reads "stopped" takes the cast as over
+			// and sends stop, which lands on the next item just as it starts.
+			s.state, s.owned = stateBuffering, true
+		}
 	}
 	changed := s.state != was
 	if changed {

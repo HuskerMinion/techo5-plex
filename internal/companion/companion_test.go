@@ -495,6 +495,41 @@ func TestTheQueueGoesOn(t *testing.T) {
 	}
 }
 
+// Between an item running out and the next one starting, a controller that polls reads the player
+// as still busy: read as stopped, Plexamp takes the cast as over and sends stop, which lands on the
+// next item as it starts.
+func TestTheGapBetweenItemsIsNotAStop(t *testing.T) {
+	g := newRig(t)
+	g.playMedia(t, "/library/metadata/1", "&containerKey="+url.QueryEscape("/playQueues/7?own=1"))
+	g.fr.Set(dlna.Playing, "0:02:55")
+	g.p.tick(context.Background())
+	s := g.p.current()
+	if !g.p.observe(s, dlna.Stopped, dlna.Position{}, time.Now()) {
+		t.Fatal("an item played to its end did not go on")
+	}
+	snap := g.p.snapshot()
+	if snap.state == stateStopped || snap.location() == "navigation" {
+		t.Errorf("read as %q at %q between items", snap.state, snap.location())
+	}
+}
+
+// At the end of the queue the player does stop.
+func TestTheEndOfTheQueueStops(t *testing.T) {
+	g := newRig(t)
+	g.playMedia(t, "/library/metadata/1", "&containerKey="+url.QueryEscape("/playQueues/7?own=1"))
+	g.fr.Set(dlna.Playing, "0:02:55")
+	g.p.tick(context.Background())
+	g.fr.Set(dlna.Stopped, "0:00:00")
+	g.p.tick(context.Background()) // on to 2, the last
+	g.fr.Set(dlna.Playing, "0:03:15")
+	g.p.tick(context.Background())
+	g.fr.Set(dlna.Stopped, "0:00:00")
+	g.p.tick(context.Background())
+	if s := g.p.snapshot(); s.state != stateStopped {
+		t.Errorf("after the last item the player reads %q", s.state)
+	}
+}
+
 // setStreams restarts a film with the other track, and tells the server.
 func TestSetStreams(t *testing.T) {
 	g := newRig(t)
