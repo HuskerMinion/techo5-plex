@@ -1,6 +1,6 @@
 {
   "id": "techo5-plex",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "command": ["techo5-plex"],
   "args": ["-data", "{state}"],
   "ports": [
